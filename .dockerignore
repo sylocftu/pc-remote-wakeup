@@ -1,0 +1,9 @@
+# Only platformio.ini is COPY'd into the image; everything else arrives via
+# the bind mount at run time. Keep secrets and build output out of the
+# build context regardless.
+include/secrets.h
+.pio/
+.git/
+docs/
+agent/
+*.code-workspace

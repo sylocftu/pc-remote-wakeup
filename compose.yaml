@@ -1,0 +1,56 @@
+# Reproducible build / flash / monitor for the ESP32-S3 firmware.
+#
+#   docker compose build              # once (and after platformio.ini changes)
+#   docker compose run --rm build     # pio run
+#   docker compose run --rm flash     # pio run -t upload
+#   docker compose run --rm monitor   # reset + capture serial boot log
+#
+# The repo (including your local include/secrets.h) is bind-mounted at
+# /work; nothing secret is baked into the image.
+#
+# The pc-remote-wakeup-agent is deliberately NOT containerized: it shuts down
+# the host, reads host login/tty idle state, and relies on a narrow
+# sudoers grant -- it stays a host systemd service (agent/linux/).
+
+x-firmware: &firmware
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    # Must match the owner of this checkout. Defaults fit the author's
+    # machine; others: HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose build
+    args:
+      UID: ${HOST_UID:-1001}
+      GID: ${HOST_GID:-1001}
+  image: pc-remote-wakeup-pio:6.2.0
+  volumes:
+    - .:/work
+    # Keep build output separate from the host's .pio so the two toolchain
+    # paths never mix.
+    - pio-build:/work/.pio
+
+x-serial: &serial
+  # The ESP32-S3's native USB re-enumerates on every reset, so mapping a
+  # single device node (--device /dev/ttyACM0) goes stale mid-flash. Mount
+  # /dev and allow the ttyACM character-device major (166) instead.
+  volumes:
+    - .:/work
+    - pio-build:/work/.pio
+    - /dev:/dev
+  device_cgroup_rules:
+    - "c 166:* rmw"
+
+services:
+  build:
+    <<: *firmware
+    command: pio run
+
+  flash:
+    <<: [*serial, *firmware]
+    command: pio run -t upload --upload-port /dev/ttyACM0
+
+  monitor:
+    <<: [*serial, *firmware]
+    command: python scripts/serial_capture.py --port /dev/ttyACM0
+
+volumes:
+  pio-build:

@@ -1,0 +1,38 @@
+[Unit]
+Description=Telegram bot shutdown/health-check agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pc-remote-wakeup
+Group=pc-remote-wakeup
+ExecStart=/usr/bin/python3 /opt/pc-remote-wakeup-agent/agent.py
+Restart=on-failure
+RestartSec=5
+
+# Hardening. This service's only privileged action is `sudo -n shutdown -h
+# now`, a full setuid-root escalation -- bounded by the exact-command
+# sudoers grant in /etc/sudoers.d/pc-remote-wakeup-agent, which is the actual
+# security boundary here, not this sandbox. Several systemd sandboxing
+# directives are individually incompatible with that escalation and are
+# deliberately left out, confirmed the hard way rather than assumed:
+#   - SystemCallFilter=, RestrictAddressFamilies=, etc. implicitly force
+#     NoNewPrivileges=yes regardless of an explicit "no" here, which broke
+#     sudo outright ("no new privileges flag is set").
+#   - CapabilityBoundingSet= (dropping all capabilities) still allows the
+#     setuid transition itself but then denies sudo the capabilities
+#     (CAP_SETUID/CAP_SETGID) it needs mid-transition ("unable to change to
+#     root gid"), so it fails one step later instead.
+# Both failure modes surface on the ESP32/Telegram side only as a FAIL
+# reply ("agent was reached but the shutdown command failed" -- agent.py
+# checks sudo's exit status before replying), with the real cause only in
+# the agent's journal, so they're easy to mistake for a different bug.
+# Filesystem isolation (ProtectSystem/ProtectHome/PrivateTmp) doesn't
+# interact with uid/gid transitions and stays.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

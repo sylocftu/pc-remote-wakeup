@@ -1,0 +1,10 @@
+.pio/
+.vscode/
+.pioenvs/
+.piolibdeps/
+*.o
+__pycache__/
+*.pyc
+
+# Real credentials — never commit. Copy include/secrets.h.example locally.
+include/secrets.h
